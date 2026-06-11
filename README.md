@@ -1,4 +1,4 @@
-cat > README.md << 'ENDOFREADME'
+
 # OpenFoodFacts Microservice
 
 Enterprise-grade Python microservice for food product data, designed to integrate with existing Java/C# backend systems.
@@ -819,4 +819,3 @@ For issues, questions, or contributions:
 - Basic product lookup
 - Simple search functionality
 
-ENDOFREADME# PBH_py
