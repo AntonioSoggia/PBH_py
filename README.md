@@ -1,4 +1,3 @@
-cat > README.md << 'ENDOFREADME'
 # OpenFoodFacts Microservice
 
 Enterprise-grade Python microservice for food product data, designed to integrate with existing Java/C# backend systems.
@@ -805,18 +804,5 @@ For issues, questions, or contributions:
 - **Database**: [PostgreSQL](https://www.postgresql.org/)
 - **Cache**: [Redis](https://redis.io/)
 
-## Changelog
 
-### v2.0.0 (2024-01-15)
-- ✨ Auto-generated schema from OpenFoodFacts data
-- ✨ Redis caching support
-- ✨ Custom business fields
-- ✨ Full REST API
-- 🚀 Production-ready deployment
 
-### v1.0.0 (2024-01-01)
-- 🎉 Initial release
-- Basic product lookup
-- Simple search functionality
-
-ENDOFREADME# PBH_py
