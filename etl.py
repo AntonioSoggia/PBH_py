@@ -353,31 +353,100 @@ def map_nutriments(p: dict, db_id: int, public_id: str, now: datetime, creator: 
 
 
 def map_images(p: dict, db_id: int, public_id: str, now: datetime, creator: str) -> list:
-    images = []
-    image_fields = {
-        "front": ("image_front_url", "image_front_small_url", "image_front_thumb_url"),
-        "ingredients": ("image_ingredients_url", "image_ingredients_small_url", "image_ingredients_thumb_url"),
-        "nutrition": ("image_nutrition_url", "image_nutrition_small_url", "image_nutrition_thumb_url"),
-        "packaging": ("image_packaging_url", "image_packaging_small_url", "image_packaging_thumb_url"),
-    }
+    images_data = p.get("images", {})
+    code = str(p.get("code", "")).strip()
+    rows = []
 
-    for image_type, (full_key, small_key, thumb_key) in image_fields.items():
-        if not p.get(full_key):
+    # ── Build the base URL path ────────────────────────────
+    # OFF stores images at:
+    # https://images.openfoodfacts.org/images/products/XXX/YYY/ZZZ/WWWW/{imgid}.{size}.jpg
+    # The path is the code split into groups: 000/010/120/9159
+    if len(code) > 8:
+        code_path = "/".join([code[0:3], code[3:6], code[6:9], code[9:]])
+    else:
+        code_path = code
+
+    base_url = f"https://images.openfoodfacts.org/images/products/{code_path}"
+
+    # ── Process "selected" images (front, nutrition, ingredients, packaging) ──
+    selected = images_data.get("selected", {})
+
+    for image_type, lang_dict in selected.items():
+        if not isinstance(lang_dict, dict):
             continue
-        images.append({
+
+        for lang_code, img_data in lang_dict.items():
+            if not isinstance(img_data, dict):
+                continue
+
+            imgid = img_data.get("imgid")
+            rev   = img_data.get("rev")
+            sizes = img_data.get("sizes", {})
+
+            if not imgid:
+                continue
+
+            # Build URLs for each available size
+            url_display = f"{base_url}/{imgid}.400.jpg"  if sizes.get("400")  else None
+            url_small   = f"{base_url}/{imgid}.200.jpg"  if sizes.get("200")  else None
+            url_thumb   = f"{base_url}/{imgid}.100.jpg"  if sizes.get("100")  else None
+            url_full    = f"{base_url}/{imgid}.full.jpg"  if sizes.get("full") else None
+
+            # Skip if no usable URL at all
+            if not (url_display or url_full):
+                continue
+
+            rows.append({
+                "id_public_product_image": str(uuid.uuid4()),
+                "id_product":              db_id,
+                "id_public_product":       public_id,
+                "imgid":                   str(imgid),
+                "image_type":              image_type,       # front, nutrition, ingredients, packaging
+                "url_display":             url_display or url_full,
+                "url_small":               url_small,
+                "url_thumb":               url_thumb,
+                "is_selected":             1,
+                "date_create":             now,
+                "name_create":             creator,
+            })
+
+    # ── Process "uploaded" images (raw uploads, not selected) ──────
+    uploaded = images_data.get("uploaded", {})
+
+    # Track which imgids are already selected to avoid duplicates
+    selected_imgids = {r["imgid"] for r in rows}
+
+    for imgid, img_data in uploaded.items():
+        if not isinstance(img_data, dict):
+            continue
+        if imgid in selected_imgids:
+            continue  # already captured as a selected image
+
+        sizes = img_data.get("sizes", {})
+
+        url_display = f"{base_url}/{imgid}.400.jpg"  if sizes.get("400")  else None
+        url_small   = f"{base_url}/{imgid}.200.jpg"  if sizes.get("200")  else None
+        url_thumb   = f"{base_url}/{imgid}.100.jpg"  if sizes.get("100")  else None
+        url_full    = f"{base_url}/{imgid}.full.jpg"  if sizes.get("full") else None
+
+        if not (url_display or url_full):
+            continue
+
+        rows.append({
             "id_public_product_image": str(uuid.uuid4()),
             "id_product":              db_id,
             "id_public_product":       public_id,
-            "imgid":                   image_type,
-            "image_type":              image_type,
-            "url_display":             p.get(full_key),
-            "url_small":               p.get(small_key),
-            "url_thumb":               p.get(thumb_key),
-            "is_selected":             1,
+            "imgid":                   str(imgid),
+            "image_type":              "raw",              # not categorized
+            "url_display":             url_display or url_full,
+            "url_small":               url_small,
+            "url_thumb":               url_thumb,
+            "is_selected":             0,                  # uploaded but not selected
             "date_create":             now,
             "name_create":             creator,
         })
-    return images
+
+    return rows
 
 
 def map_ingredients(p: dict, db_id: int, public_id: str, now: datetime, creator: str) -> list:
