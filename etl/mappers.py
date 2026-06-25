@@ -1,23 +1,22 @@
-"""
-mappers.py
-──────────
-Pure functions: OFF product JSON  →  raw Python dicts ready for DB insert.
-No DB access, no normalization — that happens in db.py / normalizer.py.
-"""
+# mappers.py
 
 import uuid
+import logging
 from datetime import datetime
 
+logger = logging.getLogger(__name__)
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
 
-def _off_image_base_url(code: str) -> str:
-    """
-    Build the OFF CDN base URL for a product's images.
-    Codes longer than 8 digits are split into 3-digit groups:
-      0000101209159  →  000/010/120/9159
-    """
-    code = code.strip()
+def _etl(now: datetime, creator: str) -> dict:
+    return {"date_create": now, "name_create": creator}
+
+
+def _parent(db_id: int, public_id: str) -> dict:
+    return {"id_product": db_id, "id_public_product": public_id}
+
+
+def _image_base_url(code: str) -> str:
+    code = str(code).strip()
     if len(code) > 8:
         path = "/".join([code[0:3], code[3:6], code[6:9], code[9:]])
     else:
@@ -25,152 +24,50 @@ def _off_image_base_url(code: str) -> str:
     return f"https://images.openfoodfacts.org/images/products/{path}"
 
 
-def _nutriment_getter(nuts: dict):
-    """Return a helper that tries multiple keys and casts to float."""
-    def get(*keys):
-        for k in keys:
-            v = nuts.get(k)
-            if v is not None:
-                try:
-                    return float(v)
-                except (ValueError, TypeError):
-                    pass
-        return None
-    return get
+def off_root_fields(p: dict, public_id: str, now: datetime, creator: str) -> list[dict]:
+    """The product root — one flat dict, already flat in OFF."""
+    return [{
+        **p,
+        "id_public_product": public_id,
+        **_etl(now, creator),
+    }]
 
 
-# ── Public mappers ────────────────────────────────────────────────────────────
-
-def map_product(p: dict, public_id: str, now: datetime, creator: str) -> dict:
-    return {
-        "id_public_product":             public_id,
-        "code":                          p.get("code"),
-        "product_name":                  p.get("product_name"),
-        "product_name_fr":               p.get("product_name_fr"),
-        "generic_name":                  p.get("generic_name"),
-        "generic_name_fr":               p.get("generic_name_fr"),
-        "brands":                        p.get("brands"),
-        "quantity":                      p.get("quantity"),
-        "product_quantity":              p.get("product_quantity"),
-        "product_quantity_unit":         p.get("product_quantity_unit"),
-        "product_type":                  p.get("product_type") or "food",
-        "lang":                          p.get("lang"),
-        "lc":                            p.get("lc"),
-        "origins":                       p.get("origins"),
-        "origins_tags":                  p.get("origins_tags"),
-        "manufacturing_places":          p.get("manufacturing_places"),
-        "countries":                     p.get("countries"),
-        "countries_tags":                p.get("countries_tags"),
-        "purchase_places":               p.get("purchase_places"),
-        "stores":                        p.get("stores"),
-        "packaging":                     p.get("packaging"),
-        "packaging_text":                p.get("packaging_text"),
-        "packagings_complete":           p.get("packagings_complete"),
-        "packagings_n":                  p.get("packagings_n"),
-        "labels":                        p.get("labels"),
-        "categories":                    p.get("categories"),
-        "allergens":                     p.get("allergens"),
-        "allergens_from_ingredients":    p.get("allergens_from_ingredients"),
-        "traces":                        p.get("traces"),
-        "nutriscore_grade":              p.get("nutriscore_grade"),
-        "nutriscore_score":              p.get("nutriscore_score"),
-        "nutriscore_score_opposite":     p.get("nutriscore_score_opposite"),
-        "nutriscore_version":            p.get("nutriscore_version"),
-        "ecoscore_grade":                p.get("ecoscore_grade"),
-        "ecoscore_score":                p.get("ecoscore_score"),
-        "nova_group":                    p.get("nova_group"),
-        "fat_level":                     p.get("fat_level"),
-        "saturated_fat_level":           p.get("saturated_fat_level"),
-        "sugars_level":                  p.get("sugars_level"),
-        "salt_level":                    p.get("salt_level"),
-        "ingredients_n":                 p.get("ingredients_n"),
-        "ingredients_lc":                p.get("ingredients_lc"),
-        "ingredients_text":              p.get("ingredients_text"),
-        "known_ingredients_n":           p.get("known_ingredients_n"),
-        "unknown_ingredients_n":         p.get("unknown_ingredients_n"),
-        "ingredients_percent_analysis":  p.get("ingredients_percent_analysis"),
-        "additives_n":                   p.get("additives_n"),
-        "pnns_groups_1":                 p.get("pnns_groups_1"),
-        "pnns_groups_2":                 p.get("pnns_groups_2"),
-        "food_groups":                   p.get("food_groups"),
-        "compared_to_category":          p.get("compared_to_category"),
-        "ciqual_food_name_en":           (p.get("ciqual_food_name_tags") or [None])[0],
-        "nutrition_data_per":            p.get("nutrition_data_per"),
-        "nutrition_score_beverage":      p.get("nutrition_score_beverage"),
-        "complete":                      p.get("complete"),
-        "completeness":                  p.get("completeness"),
-        "creator":                       p.get("creator"),
-        "last_editor":                   p.get("last_editor"),
-        "last_modified_by":              p.get("last_modified_by"),
-        "data_sources":                  p.get("data_sources"),
-        "created_t":                     p.get("created_t"),
-        "last_modified_t":               p.get("last_modified_t"),
-        "last_updated_t":                p.get("last_updated_t"),
-        "last_image_t":                  p.get("last_image_t"),
-        "rev":                           p.get("rev"),
-        "schema_version":                p.get("schema_version"),
-        "scans_n":                       p.get("scans_n") or 0,
-        "unique_scans_n":                p.get("unique_scans_n") or 0,
-        "popularity_key":                p.get("popularity_key"),
-        "popularity_tags":               p.get("popularity_tags"),
-        "date_create":                   now,
-        "name_create":                   creator,
-    }
+def off_ingredients(p: dict, db_id: int, public_id: str, now: datetime, creator: str) -> list[dict]:
+    result = []
+    for rank, ing in enumerate(p.get("ingredients") or [], start=1):
+        result.append({
+            **ing,
+            "id_public_product_ingredient": str(uuid.uuid4()),
+            "rank": rank,
+            **_parent(db_id, public_id),
+            **_etl(now, creator),
+        })
+    return result
 
 
-def map_nutriments(
-    p: dict, db_id: int, public_id: str, now: datetime, creator: str
-) -> dict:
-    get = _nutriment_getter(p.get("nutriments") or {})
-    return {
-        "id_public_product_nutriment":       str(uuid.uuid4()),
-        "id_product":                         db_id,
-        "id_public_product":                  public_id,
-        "nutrition_data_per":                 p.get("nutrition_data_per") or "100g",
-        "energy_kj":                          get("energy-kj_100g",  "energy_kj"),
-        "energy_kcal":                        get("energy-kcal_100g","energy_kcal"),
-        "fat":                                get("fat_100g"),
-        "saturated_fat":                      get("saturated-fat_100g"),
-        "carbohydrates":                      get("carbohydrates_100g"),
-        "sugars":                             get("sugars_100g"),
-        "added_sugars":                       get("added-sugars_100g"),
-        "fiber":                              get("fiber_100g"),
-        "proteins":                           get("proteins_100g"),
-        "salt":                               get("salt_100g"),
-        "sodium":                             get("sodium_100g"),
-        "fruits_vegetables_nuts_estimate":    get("fruits-vegetables-nuts-estimate_100g"),
-        "fruits_vegetables_legumes_estimate": get("fruits-vegetables-legumes-estimate_100g"),
-        "nova_group":                         get("nova-group"),
-        "date_create":                        now,
-        "name_create":                        creator,
-    }
-
-
-def map_images(
-    p: dict, db_id: int, public_id: str, now: datetime, creator: str
-) -> list:
+def off_images(p: dict, db_id: int, public_id: str, now: datetime, creator: str) -> list[dict]:
     images_data = p.get("images") or {}
-    base_url    = _off_image_base_url(str(p.get("code", "")))
-    rows        = []
+    base_url    = _image_base_url(p.get("code", ""))
+    result      = []
 
-    def _make_row(imgid, image_type, sizes, is_selected: int) -> dict:
+    def _flat(imgid, img_type, sizes, is_selected):
         return {
-            "id_public_product_image": str(uuid.uuid4()),
-            "id_product":              db_id,
-            "id_public_product":       public_id,
-            "imgid":                   str(imgid),
-            "image_type":              image_type,
-            "url_display": f"{base_url}/{imgid}.400.jpg"  if sizes.get("400")  else
-                           f"{base_url}/{imgid}.full.jpg" if sizes.get("full") else None,
-            "url_small":   f"{base_url}/{imgid}.200.jpg"  if sizes.get("200")  else None,
-            "url_thumb":   f"{base_url}/{imgid}.100.jpg"  if sizes.get("100")  else None,
+            "imgid":       str(imgid),
+            "image_type":  img_type,
             "is_selected": is_selected,
-            "date_create": now,
-            "name_create": creator,
+            "url_display": (
+                f"{base_url}/{imgid}.400.jpg" if sizes.get("400") else
+                f"{base_url}/{imgid}.full.jpg" if sizes.get("full") else None
+            ),
+            "url_small": f"{base_url}/{imgid}.200.jpg" if sizes.get("200") else None,
+            "url_thumb": f"{base_url}/{imgid}.100.jpg" if sizes.get("100") else None,
+            "id_public_product_selected_image": str(uuid.uuid4()),
+            **_parent(db_id, public_id),
+            **_etl(now, creator),
         }
 
-    # ── Selected images (front / nutrition / ingredients / packaging) ─────────
-    for image_type, lang_dict in (images_data.get("selected") or {}).items():
+    for img_type, lang_dict in (images_data.get("selected") or {}).items():
         if not isinstance(lang_dict, dict):
             continue
         for img_data in lang_dict.values():
@@ -179,86 +76,165 @@ def map_images(
             imgid = img_data.get("imgid")
             sizes = img_data.get("sizes") or {}
             if imgid and (sizes.get("400") or sizes.get("full")):
-                rows.append(_make_row(imgid, image_type, sizes, is_selected=1))
+                result.append(_flat(imgid, img_type, sizes, 1))
 
-    # ── Uploaded (raw) images — skip already-selected imgids ─────────────────
-    selected_ids = {r["imgid"] for r in rows}
+    selected_ids = {r["imgid"] for r in result}
     for imgid, img_data in (images_data.get("uploaded") or {}).items():
         if not isinstance(img_data, dict) or imgid in selected_ids:
             continue
         sizes = img_data.get("sizes") or {}
         if sizes.get("400") or sizes.get("full"):
-            rows.append(_make_row(imgid, "raw", sizes, is_selected=0))
+            result.append(_flat(imgid, "raw", sizes, 0))
 
-    return rows
-
-
-def map_ingredients(
-    p: dict, db_id: int, public_id: str, now: datetime, creator: str
-) -> list:
-    return [
-        {
-            "id_public_product_ingredient": str(uuid.uuid4()),
-            "id_product":                   db_id,
-            "id_public_product":            public_id,
-            "rank":                         rank,
-            "ingredient_tag_id":            ing.get("id"),
-            "text":                         ing.get("text"),
-            "ciqual_food_code":             ing.get("ciqual_food_code"),
-            "ciqual_proxy_food_code":       ing.get("ciqual_proxy_food_code"),
-            "ecobalyse_code":               ing.get("ecobalyse_code"),
-            "percent_estimate":             ing.get("percent_estimate"),
-            "percent_min":                  ing.get("percent_min"),
-            "percent_max":                  ing.get("percent_max"),
-            "vegan":                        ing.get("vegan"),
-            "vegetarian":                   ing.get("vegetarian"),
-            "is_in_taxonomy":               1 if ing.get("is_in_taxonomy") else 0,
-            "date_create":                  now,
-            "name_create":                  creator,
-        }
-        for rank, ing in enumerate(p.get("ingredients") or [], start=1)
-    ]
+    return result
 
 
-def map_languages(
-    p: dict, db_id: int, public_id: str, now: datetime, creator: str
-) -> list:
-    return [
-        {
+def off_languages(p: dict, db_id: int, public_id: str, now: datetime, creator: str) -> list[dict]:
+    result = []
+    for tag, count in (p.get("languages") or {}).items():
+        result.append({
+            "language_tag":  tag,
+            "language_code": tag[:2] if tag else None,
+            "field_count":   count,
             "id_public_product_language": str(uuid.uuid4()),
-            "id_product":                  db_id,
-            "id_public_product":           public_id,
-            "language_tag":                tag,
-            "language_code":               tag[:2] if tag else None,
-            "field_count":                 count,
-            "date_create":                 now,
-            "name_create":                 creator,
-        }
-        for tag, count in (p.get("languages") or {}).items()
-    ]
+            **_parent(db_id, public_id),
+            **_etl(now, creator),
+        })
+    return result
 
 
-def map_contributors(
-    p: dict, db_id: int, public_id: str, now: datetime, creator: str
-) -> list:
-    rows    = []
-    creator_name  = p.get("creator")
-    last_editor   = p.get("last_editor")
-
-    def _row(username, role):
-        return {
+def off_contributors(p: dict, db_id: int, public_id: str, now: datetime, creator: str) -> list[dict]:
+    result = []
+    seen   = set()
+    for username, role in [(p.get("creator"), "creator"), (p.get("last_editor"), "editor")]:
+        if not username or username in seen:
+            continue
+        seen.add(username)
+        result.append({
+            "username": username,
+            "role":     role,
             "id_public_product_contributor": str(uuid.uuid4()),
-            "id_product":                    db_id,
-            "id_public_product":             public_id,
-            "username":                      username,
-            "role":                          role,
-            "date_create":                   now,
-            "name_create":                   creator,
-        }
+            **_parent(db_id, public_id),
+            **_etl(now, creator),
+        })
+    return result
 
-    if creator_name:
-        rows.append(_row(creator_name, "creator"))
-    if last_editor and last_editor != creator_name:
-        rows.append(_row(last_editor, "editor"))
+def off_nutriscores(p: dict, db_id: int, public_id: str, now: datetime, creator: str) -> list[dict]:
+    nutri_data = p.get("nutriscore_data") or {}
+    grade = p.get("nutriscore_grade")
+    score = p.get("nutriscore_score")
 
-    return rows
+    if not grade and not nutri_data:
+        return []
+
+    # On récupère la version fournie par OFF, sinon on met "unknown" pour éviter l'erreur NOT NULL
+    version = p.get("nutriscore_version") or "unknown"
+
+    return [{
+        "id_public_product_nutriscore": str(uuid.uuid4()),
+        "version": str(version),  # <--- L'AJOUT EST ICI
+        "grade": grade,
+        "score": score,
+        "energy_points": nutri_data.get("energy_points"),
+        "sugars_points": nutri_data.get("sugars_points"),
+        "saturated_fat_points": nutri_data.get("saturated_fat_points"),
+        "sodium_points": nutri_data.get("sodium_points"),
+        "fiber_points": nutri_data.get("fiber_points"),
+        "proteins_points": nutri_data.get("proteins_points"),
+        **_parent(db_id, public_id),
+        **_etl(now, creator),
+    }]
+
+
+def off_ecoscores(p: dict, db_id: int, public_id: str, now: datetime, creator: str) -> list[dict]:
+    eco_data = p.get("ecoscore_data") or {}
+    grade = p.get("ecoscore_grade")
+    score = p.get("ecoscore_score")
+
+    if not grade and not eco_data:
+        return []
+
+    agri = eco_data.get("agribalyse") or {}
+
+    return [{
+        "id_public_product_ecoscore": str(uuid.uuid4()),
+        "grade": grade,
+        "score": score,
+        "agribalyse_food_code": agri.get("agribalyse_food_code"),
+        "agribalyse_proxy_food_code": agri.get("agribalyse_proxy_food_code"),
+        "status": eco_data.get("status"),
+        **_parent(db_id, public_id),
+        **_etl(now, creator),
+    }]
+
+
+def off_ecoscore_by_countries(p: dict, db_id: int, public_id: str, now: datetime, creator: str) -> list[dict]:
+    eco_data = p.get("ecoscore_data") or {}
+    grade = p.get("ecoscore_grade")
+    score = p.get("ecoscore_score")
+
+    if not grade:
+        return []
+        
+    adjustments = eco_data.get("adjustments") or {}
+    origins = adjustments.get("origins_of_ingredients") or {}
+
+    return [{
+        "id_public_product_ecoscore_country": str(uuid.uuid4()),
+        "country_code": "world", # Fallback global par défaut
+        "score": score,
+        "grade": grade,
+        "transportation_score": origins.get("transportation_score"),
+        "transportation_value": origins.get("transportation_value"),
+        "origins_value": origins.get("value"),
+        **_parent(db_id, public_id),
+        **_etl(now, creator),
+    }]
+
+
+def off_packaging(p: dict, db_id: int, public_id: str, now: datetime, creator: str) -> list[dict]:
+    # 1. On cherche d'abord la donnée moderne (Tableau de dictionnaires)
+    pack_data = p.get("packagings")
+    
+    result = []
+    
+    if isinstance(pack_data, list) and len(pack_data) > 0:
+        for pack in pack_data:
+            if not isinstance(pack, dict):
+                continue
+            result.append({
+                "id_public_product_packaging": str(uuid.uuid4()),
+                "shape": pack.get("shape"),
+                "material": pack.get("material"),
+                "recycling": pack.get("recycling"),
+                "quantity": pack.get("quantity_per_portion"),
+                "weight": pack.get("weight_measured"),
+                **_parent(db_id, public_id),
+                **_etl(now, creator),
+            })
+        return result
+
+    old_pack_text = p.get("packaging")
+    pack_tags = p.get("packaging_tags")
+    
+    fallback_text = old_pack_text if old_pack_text else (", ".join(pack_tags) if pack_tags else None)
+    
+    if fallback_text:
+        result.append({
+            "id_public_product_packaging": str(uuid.uuid4()),
+            "shape": str(fallback_text)[:255],  # On le met dans 'shape' par défaut
+            **_parent(db_id, public_id),
+            **_etl(now, creator),
+        })
+        
+    return result
+
+CHILD_DATA_PRODUCERS = [
+    off_ingredients,
+    off_images,
+    off_languages,
+    off_nutriscores,           # <-- NOUVEAU
+    off_ecoscores,             # <-- NOUVEAU
+    off_ecoscore_by_countries, # <-- NOUVEAU
+#    off_packaging
+]

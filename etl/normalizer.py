@@ -2,7 +2,7 @@
 normalizer.py
 ─────────────
 Type-safe value normalization against real MySQL column metadata.
-No hardcoded column names — driven entirely by information_schema.
+Driven entirely by information_schema — no hardcoded column names.
 """
 
 import json
@@ -11,7 +11,6 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
-# ── Integer ranges from MySQL standard ────────────────────────────────────────
 _SIGNED_RANGES = {
     "tinyint":   (-128,                       127),
     "smallint":  (-32_768,                    32_767),
@@ -32,20 +31,16 @@ _STRING_TYPES = {
     "varchar", "char", "tinytext", "text",
     "mediumtext", "longtext", "enum", "set",
 }
-
 _FLOAT_TYPES = {"decimal", "numeric", "float", "double", "real"}
-
 _DATE_TYPES  = {"date", "datetime", "timestamp"}
 
 
-def normalize_value(column_name: str, value, col_meta: dict, row_id: str = "?"):
-    """
-    Cast *value* to the type declared in *col_meta* (from information_schema).
-
-    Returns
-    -------
-    Correctly typed Python value, or None when the value cannot be stored.
-    """
+def normalize_value(
+    column_name: str,
+    value,
+    col_meta: dict,
+    row_id: str = "?"
+):
     if value is None:
         return None
 
@@ -54,7 +49,7 @@ def normalize_value(column_name: str, value, col_meta: dict, row_id: str = "?"):
     max_len     = col_meta.get("character_maximum_length")
     is_unsigned = "unsigned" in column_type
 
-    # ── Treat empty / literal-"null" strings as NULL ──────────────────────────
+    # ── Treat empty / "null" strings as NULL ──────────────────────────────────
     if isinstance(value, str):
         stripped = value.strip()
         if not stripped or stripped.lower() == "null":
@@ -67,47 +62,50 @@ def normalize_value(column_name: str, value, col_meta: dict, row_id: str = "?"):
             return json.dumps(value, ensure_ascii=False)
         if isinstance(value, str):
             try:
-                json.loads(value)   # validate — keep original string
+                json.loads(value)
                 return value
             except Exception:
                 return None
         return None
 
-    # ── String types ──────────────────────────────────────────────────────────
+    # ── String ────────────────────────────────────────────────────────────────
     if data_type in _STRING_TYPES:
         s = str(value)
         if max_len is not None:
             s = s[:int(max_len)]
         return s
 
-    # ── Integer types ─────────────────────────────────────────────────────────
+    # ── Integer ───────────────────────────────────────────────────────────────
     if data_type in _SIGNED_RANGES:
         try:
             v = int(float(value))
         except (ValueError, TypeError):
             logger.debug(
-                f"[{row_id}] {column_name}: cannot cast '{value}' to int → NULL"
+                f"[{row_id}] {column_name}: "
+                f"cannot cast '{value}' to int → NULL"
             )
             return None
 
-        lo, hi = (_UNSIGNED_RANGES if is_unsigned else _SIGNED_RANGES)[data_type]
+        lo, hi = (
+            _UNSIGNED_RANGES if is_unsigned else _SIGNED_RANGES
+        )[data_type]
+
         if v < lo or v > hi:
             logger.warning(
-                f"[{row_id}] {column_name}: value {v} out of range "
-                f"[{lo}, {hi}] for {column_type} → NULL"
+                f"[{row_id}] {column_name}: value {v} "
+                f"out of range [{lo}, {hi}] for {column_type} → NULL"
             )
             return None
-
         return v
 
-    # ── Decimal / float / double ──────────────────────────────────────────────
+    # ── Float ─────────────────────────────────────────────────────────────────
     if data_type in _FLOAT_TYPES:
         try:
             return float(value)
         except (ValueError, TypeError):
             return None
 
-    # ── Date / datetime / timestamp ───────────────────────────────────────────
+    # ── Date ──────────────────────────────────────────────────────────────────
     if data_type in _DATE_TYPES:
         if isinstance(value, datetime):
             return value
@@ -116,13 +114,16 @@ def normalize_value(column_name: str, value, col_meta: dict, row_id: str = "?"):
         except Exception:
             return None
 
-    # ── Fallback ──────────────────────────────────────────────────────────────
     return value
 
 
-def normalize_record(record: dict, schema: dict, row_id: str = "?") -> dict:
+def normalize_record(
+    record: dict,
+    schema: dict,
+    row_id: str = "?"
+) -> dict:
     """
-    Normalize every field in *record* against *schema*.
+    Normalize every field in record against the DB schema.
     Columns absent from the schema are silently dropped.
     """
     return {
