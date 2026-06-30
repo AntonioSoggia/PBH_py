@@ -151,7 +151,25 @@ def _parse_column(col_node) -> ColumnDef:
     for child in col_node:
         if child.get("key") in ("simpleType", "userType"):
             raw = (child.text or "").strip()
-            col.data_type = raw.split(".")[-1].upper() if raw else ""
+            if raw:
+                # Extract the base data type name
+                type_name = raw.split(".")[-1].upper()
+                # Remove MySQL Workbench-specific suffixes
+                # _f suffix for datetime_f (fractional seconds)
+                type_name = type_name.replace("_F", "")
+                col.data_type = type_name
+            else:
+                col.data_type = ""
+    
+    # Convert -1 to empty string for length/precision/scale
+    # MySQL Workbench uses -1 to indicate "not applicable" or "default"
+    if col.length == "-1":
+        col.length = ""
+    if col.precision == -1:
+        col.precision = 0
+    if col.scale == -1:
+        col.scale = 0
+    
     return col
 
 

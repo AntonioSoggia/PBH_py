@@ -79,7 +79,8 @@ def load_all_schemas(conn, tables: list) -> dict:
 def _build_insert_sql(table_name: str, columns: list):
     cols   = ", ".join(f"`{c}`" for c in columns)
     params = ", ".join(f":{c}"  for c in columns)
-    return text(f"INSERT INTO `{table_name}` ({cols}) VALUES ({params})")
+    # FIX 1: Use INSERT IGNORE to skip duplicate key constraints without crashing
+    return text(f"INSERT IGNORE INTO `{table_name}` ({cols}) VALUES ({params})")
 
 
 def insert_records(
@@ -96,6 +97,12 @@ def insert_records(
     if not records:
         return 0, 0
 
+    # FIX 2: Pop 'id' out of the payload. OFF uses 'id' for the barcode, 
+    # which causes an out-of-range normalizer warning against our DB's integer PK.
+    # By removing it entirely, we let MySQL natively AUTO_INCREMENT our primary keys.
+    for r in records:
+        r.pop("id", None)
+
     normalized = [
         normalize_record(
             r, schema,
@@ -108,8 +115,9 @@ def insert_records(
     sql     = _build_insert_sql(table_name, columns)
 
     try:
-        conn.execute(sql, normalized)
-        return len(normalized), 0
+        result = conn.execute(sql, normalized)
+        # result.rowcount accurately returns the number of rows actually inserted (not ignored)
+        return result.rowcount, 0
     except Exception as err:
         logger.warning(
             f"⚠️  Batch insert failed for `{table_name}` "
@@ -120,8 +128,9 @@ def insert_records(
     for row in normalized:
         row_id = row.get("code") or row.get("id_public_product", "?")
         try:
-            conn.execute(sql, [row])
-            ok += 1
+            result = conn.execute(sql, [row])
+            if result.rowcount > 0:
+                ok += 1
         except Exception as row_err:
             fail += 1
             logger.error(f"❌ `{table_name}` [{row_id}]: {row_err}")

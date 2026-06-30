@@ -99,7 +99,6 @@ def process_batch(
             id_map[code] = pub_id
             products_raw.append({
                 col.name: (
-                    None    if col.name == "id" else                # <--- AJOUTE CETTE LIGNE
                     pub_id  if col.name == "id_public_product" else
                     now     if col.name == "date_create"       else
                     CREATOR if col.name == "name_create"       else
