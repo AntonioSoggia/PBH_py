@@ -1,1 +1,5 @@
 *.env
+venv
+*.pyc
+*.mwb
+__pycache__
